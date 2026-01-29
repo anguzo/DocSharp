@@ -1,6 +1,6 @@
 using DocSharp.Binary.OfficeDrawing;
 using System.IO;
-using System.IO.Compression;
+using ICSharpCode.SharpZipLib.Zip.Compression.Streams;
 using DocSharp.Binary.CommonTranslatorLib;
 
 namespace DocSharp.Binary.PptFileFormat
@@ -103,16 +103,22 @@ namespace DocSharp.Binary.PptFileFormat
         public byte[] DecompressData()
         {
             // create memory stream to the data
+            // SharpZipLib automatically detects and handles the ZLIB header bytes.
             var msCompressed = new MemoryStream(this.data);
             
-            // skip the first 2 bytes
-            msCompressed.ReadByte();
-            msCompressed.ReadByte();
-
             // decompress the bytes
             var decompressedBytes = new byte[this.decompressedSize];
-            var deflateStream = new DeflateStream(msCompressed, CompressionMode.Decompress, true);
-            deflateStream.Read(decompressedBytes, 0, decompressedBytes.Length);
+            
+            // Use InflaterInputStream instead of DeflateStream
+            var inflaterStream = new InflaterInputStream(msCompressed);
+            
+            int offset = 0;
+            while (offset < decompressedBytes.Length)
+            {
+                int read = inflaterStream.Read(decompressedBytes, offset, decompressedBytes.Length - offset);
+                if (read <= 0) break;
+                offset += read;
+            }
 
             return decompressedBytes;
         }

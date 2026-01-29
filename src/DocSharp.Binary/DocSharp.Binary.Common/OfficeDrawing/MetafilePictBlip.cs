@@ -1,7 +1,7 @@
 using System.IO;
 using System.Drawing;
 using DocSharp.Binary.Tools;
-using System.IO.Compression;
+using ICSharpCode.SharpZipLib.Zip.Compression.Streams;
 
 namespace DocSharp.Binary.OfficeDrawing
 {
@@ -89,14 +89,18 @@ namespace DocSharp.Binary.OfficeDrawing
         {
             if (this.m_fCompression == MetafilePictBlip.BlipCompression.Deflate)
             {
-                //skip the first two bytes because the can not be interpreted by the DeflateStream
-                var inStream = new DeflateStream(
-                    new MemoryStream(this.m_pvBits, 2, this.m_pvBits.Length - 2),
-                    CompressionMode.Decompress,
-                    false);
+                // SharpZipLib InflaterInputStream handles the ZLIB header (the first 2 bytes) automatically.
+                // We pass the full array; we do NOT need to skip 2 bytes like with System.IO.Compression.
+                var inStream = new InflaterInputStream(new MemoryStream(this.m_pvBits));
 
                 var buffer = new byte[this.m_cb];
-                inStream.Read(buffer, 0, this.m_cb);
+                int offset = 0;
+                while (offset < buffer.Length)
+                {
+                    int read = inStream.Read(buffer, offset, buffer.Length - offset);
+                    if (read == 0) break;
+                    offset += read;
+                }
 
                 return buffer;
             }

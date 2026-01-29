@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.IO.Compression;
+using ICSharpCode.SharpZipLib.Zip;
 
 namespace DocSharp.Binary.OpenXmlLib
 {
@@ -26,31 +26,33 @@ namespace DocSharp.Binary.OpenXmlLib
             FileStream fileStream;
 
             /// <summary>Holds the ZIP archive to read.</summary>
-            ZipArchive zipArchive;
+            ZipFile zipFile;
 
             public ZipReader(string path) {
                 this.fileStream = new FileStream(path, FileMode.Open, FileAccess.Read);
-                this.zipArchive = new ZipArchive(this.fileStream, ZipArchiveMode.Read);
+                this.zipFile = new ZipFile(this.fileStream);
+                this.zipFile.IsStreamOwner = false; // We manage the stream
             }
 
             public ZipReader(Stream stream)
             {
-                // If an external stream is used, closing the archive should not dispose it.
-                this.zipArchive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true);
+                this.zipFile = new ZipFile(stream);
+                this.zipFile.IsStreamOwner = false; // Equivalent to leaveOpen: true
             }
 
             public void Close() {
                 this.fileStream?.Close();
                 this.fileStream = null;
 
-                this.zipArchive?.Dispose();
-                this.zipArchive = null;
+                this.zipFile?.Close();
+                this.zipFile = null;
             }
 
             Stream IZipReader.GetEntry(string relativePath) {
                 string resolvedPath = ResolvePath(relativePath);
-                var entry = this.zipArchive.GetEntry(resolvedPath);
-                return entry?.Open();
+                var entry = this.zipFile.GetEntry(resolvedPath);
+                if (entry == null) return null;
+                return this.zipFile.GetInputStream(entry);
             }
 
             void IDisposable.Dispose() => this.Close();

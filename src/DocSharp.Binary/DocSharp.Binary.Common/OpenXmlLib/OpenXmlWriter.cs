@@ -2,7 +2,7 @@ using System;
 using System.Text;
 using System.Xml;
 using System.IO;
-using System.IO.Compression; // Replaces using DocSharp.Binary.ZipUtils;
+using ICSharpCode.SharpZipLib.Zip;
 
 namespace DocSharp.Binary.OpenXmlLib
 {
@@ -24,11 +24,8 @@ namespace DocSharp.Binary.OpenXmlLib
         /// <summary>Hold an optional file output stream, only populated if opened on a file.</summary>
         FileStream fileOutputStream;
 
-        /// <summary>Holds the ZIP archive the XML is being written to.</summary>
-        ZipArchive outputArchive;
-
-        /// <summary>Holds the current ZIP entry, created by <see cref="AddPart"/>.</summary>
-        ZipArchiveEntry currentEntry;
+        /// <summary>Holds the main ZIP output stream.</summary>
+        ZipOutputStream zipOutputStream;
 
         /// <summary>Holds the open stream to write to <see cref="currentEntry"/></summary>
         Stream entryStream;
@@ -44,14 +41,17 @@ namespace DocSharp.Binary.OpenXmlLib
         {
             this.Close();
             this.fileOutputStream = new FileStream(fileName, FileMode.OpenOrCreate, FileAccess.ReadWrite);
-            this.outputArchive = new ZipArchive(this.fileOutputStream, ZipArchiveMode.Create);
+            this.zipOutputStream = new ZipOutputStream(this.fileOutputStream);
+            this.zipOutputStream.SetLevel(9);     
         }
 
         public void Open(Stream output)
         {
             this.Close();
-            // If an external stream is used, closing the archive should not dispose it.
-            this.outputArchive = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true);
+            // ZipOutputStream defaults to leaving the underlying stream open unless IsStreamOwner is set to true
+            this.zipOutputStream = new ZipOutputStream(output);
+            this.zipOutputStream.IsStreamOwner = false; // Equivalent to leaveOpen: true
+            this.zipOutputStream.SetLevel(9);
         }
 
         public void Close()
@@ -63,18 +63,16 @@ namespace DocSharp.Binary.OpenXmlLib
                 this.xmlEntryWriter = null;
             }
 
-            if (this.entryStream != null)
-            {
-                this.entryStream.Close();
-                this.entryStream = null;
-            }
+            // In SharpZipLib, entryStream IS the zipOutputStream. 
+            // Closing it here would prevent zipOutputStream.Finish() from working correctly.
+            this.entryStream = null;
 
-            this.currentEntry = null;
-
-            if (this.outputArchive != null)
+           if (this.zipOutputStream != null)
             {
-                this.outputArchive.Dispose();
-                this.outputArchive = null;
+                this.zipOutputStream.Finish();
+                this.zipOutputStream.Close();
+                
+                this.zipOutputStream = null;
             }
 
             if (this.fileOutputStream != null)
@@ -93,17 +91,16 @@ namespace DocSharp.Binary.OpenXmlLib
                 this.xmlEntryWriter = null;
             }
 
-            if (this.entryStream != null)
-            {
-                this.entryStream.Close();
-                this.entryStream = null;
-            }
+            // In SharpZipLib, entryStream IS the zipOutputStream. 
+            // Closing it here would prevent zipOutputStream.Finish() from working correctly.  
+            this.entryStream = null;
 
-            // the path separator in the package should be a forward slash
-            this.currentEntry = this.outputArchive.CreateEntry(fullName.Replace('\\', '/'));
+            // In SharpZipLib, calling PutNextEntry automatically closes the previous entry
+            var entry = new ZipEntry(fullName.Replace('\\', '/'));
+            this.zipOutputStream.PutNextEntry(entry);
 
-            // Create the stream for the current entry
-            this.entryStream = this.currentEntry.Open();
+            // We write directly to the main zip stream
+            this.entryStream = this.zipOutputStream;
         }
 
         /// <summary>Get or create an XML writer for the current ZIP entry.</summary>
